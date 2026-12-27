@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+<meta name="theme-color" content="#f9f6f0">
+<title>Private preview</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{background:#f9f6f0;color:#211d1b;display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:1.3rem;margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;text-align:center}
+main{max-width:24rem}
+h1{font:normal 32px/1.1 Georgia,serif;letter-spacing:-.04em;margin:20px 0}
+p{font-size:14px;color:#695f58;margin:14px 0}
+progress{height:5px;width:min(18rem,75vw);border:0;background:#e8e0da;accent-color:#751d2c;display:block;margin:22px auto;border-radius:5px}
+progress::-webkit-progress-bar{background:#e8e0da;border-radius:5px}
+progress::-webkit-progress-value{background:#751d2c;border-radius:5px;transition:width .2s}
+button{border:0;background:#302928;color:#fff;border-radius:50px;min-height:46px;padding:0 32px;font:inherit;margin:10px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main aria-live="polite">
+<h1 id="heading">Opening preview</h1>
+<progress id="bar" max="25654283" aria-label="Download progress"></progress>
+<p id="msg">Preparing your view…</p>
+<button type="button" hidden>Try again</button>
+<noscript>Open the full link in Safari with JavaScript enabled.</noscript>
+</main>
+<script>
+(async function(){
+ const bar=document.querySelector('#bar'),heading=document.querySelector('#heading'),msg=document.querySelector('#msg'),retry=document.querySelector('button')
+ const fail=(title,text,again=false)=>{
+    heading.textContent=title;msg.textContent=text;bar.hidden=true
+    retry.hidden=!again;retry.onclick=()=>location.reload()
+ }
+ const token=location.hash.slice(1).trim()
+ const missing=()=>fail('Private preview','Copy the entire link from the message, including the part after #, and paste it into Safari.')
+ if(!/^[a-zA-Z0-9_-]{43}$/.test(token))return missing()
+ if(!window.isSecureContext||!window.crypto||!window.crypto.subtle)return fail('Open in Safari','Use the full HTTPS link in Safari.')
+ let data
+ try{
+    const response=await fetch('./view.bin',{credentials:'omit',referrerPolicy:'no-referrer'})
+    if(!response.ok)throw Error('Load')
+    if(response.body && response.body.getReader){
+       data=new Uint8Array(bar.max)
+       const reader=response.body.getReader()
+       let n=0
+       while(true){
+          const {value,done}=await reader.read()
+          if(done)break
+          data.set(value,n);n+=value.length;bar.value=n
+          msg.textContent=Math.round(100*n/bar.max)+'%'
+       }
+       if(n!==data.length)throw Error('Incomplete')
+    }else data=new Uint8Array(await response.arrayBuffer())
+    if(data.length!==bar.max)throw Error('Incomplete')
+ }catch(err){return fail('Download interrupted','Try again when your connection is available.',true)}
+ let html
+ try{
+    msg.textContent='Opening on this device…'
+    const bytes=Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),ch=>ch.charCodeAt(0))
+    const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12))
+    html=new TextDecoder('utf-8',{fatal:true}).decode(plain)
+ }catch(err){return missing()}
+ data=null
+ document.open()
+ document.write(html)
+ document.close()
+})()
+</script>
+</body></html>
